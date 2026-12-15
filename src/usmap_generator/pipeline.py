@@ -74,6 +74,29 @@ def table_for_version(tables, version):
     return None, None
 
 
+COMPACT_RECORDS_FLOOR = "5.8"   # compact class registration records first appear in UE 5.8
+
+
+def compact_records_floor(estimated, compact):
+    """(version, basis, warning) for an estimate from the type names when compact class
+    registration records may be present. The records raise an older or missing estimate to 5.8;
+    the warning (None if there is no conflict) says when they override an older estimate."""
+    if not compact or (estimated and not version_markers.older(estimated, COMPACT_RECORDS_FLOOR)):
+        return estimated, "type names", None
+    warning = (f"compact class registration records found, but the version markers suggest {estimated}; "
+               f"using {COMPACT_RECORDS_FLOOR}") if estimated else None
+    return COMPACT_RECORDS_FLOOR, "class registration records", warning
+
+
+def pooled_table_warning(version, key):
+    """A warning when the version names a minor version that has no spelling table of its own,
+    so the table pooled over the major version is used instead (None otherwise)."""
+    parts = str(version or "").split(".")
+    if not key or "." in key or len(parts) < 2 or not parts[1].isdigit(): return None
+    return (f"no spelling table for engine {parts[0]}.{parts[1]}; minor-version spellings fall back "
+            f"to the pooled {key}.x table")
+
+
 def describe_table(key):
     return key if "." in key else f"{key}.x (all {key}.y versions pooled)"
 
@@ -238,21 +261,25 @@ def generate(install, *, keys=None, engine_version=None, code_links=True, engine
     enums = restore_automatic_maxima(enums, info, flags_maximum_policy(vs))
 
     step(4, "Applying spelling votes for this engine version")
-    estimated = None; estimate_basis = "type names"
+    estimated = None; estimate_basis = "type names"; version_warnings = []
     if not engine_version and not vs:
         # No build string: estimate the minor version from the reflected type names (the names the
         # map will hold once intrinsic classes are added; see engine/version_markers.py).
         seen = dict(structs); intrinsic_classes.recover(image.d, seen)
         estimated = version_markers.estimate(set(seen) | set(enums), major, version_markers.load())
-        if rep.get("classRecords") and (not estimated or version_markers.older(estimated, "5.8")):
-            # Compact class registration records exist only from UE 5.8 on: a floor for the estimate.
-            estimated, estimate_basis = "5.8", "class registration records"
+        # Compact class registration records exist only from UE 5.8 on: a floor for the estimate.
+        estimated, estimate_basis, warning = compact_records_floor(estimated, bool(rep.get("classRecords")))
+        if warning:
+            progress("      warning: " + warning); version_warnings.append(warning)
         if estimated:
             progress(f"      engine {estimated} estimated from the {estimate_basis} (the executable stores no build string)")
             version = estimated
     qualified = lambda n, e: f"{n}::{e}" in exe
     key, table = table_for_version(spelling_table(), version)
     respelled = 0
+    warning = pooled_table_warning(version, key)
+    if warning:
+        progress("      warning: " + warning); version_warnings.append(warning)
     if table:
         choice = choose_spellings(enums, structs, exe, qualified, table)
         enums, structs = refs.respell(enums, structs, choice, qualified); respelled = len(choice)
@@ -285,4 +312,5 @@ def generate(install, *, keys=None, engine_version=None, code_links=True, engine
               "spellingTable": key, "codeSections": code_sections(rep),
               "animStructsAdded": chosen, "animStructClassAdded": added, "generator": rep,
               "seconds": round(time.time() - t0, 1)}
+    if version_warnings: report["versionWarnings"] = version_warnings
     return Result(enums, structs, version, report, unreadable, scan)

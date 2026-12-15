@@ -97,6 +97,10 @@ class Image:
         return out
 
 
+# Fewest new compact class registration records (UE 5.8) needed before they are adopted.
+COMPACT_MIN_RECORDS = 8
+
+
 class Scanner:
     def __init__(self, img):
         self.img = img
@@ -370,7 +374,7 @@ class Scanner:
 
     def adopt_compact_class_records(self, noregs):
         """UE 5.8 FClassRegisterCompiledInInfo {Register, Name, Info, VersionInfo}: 0x20 bytes, the
-        shape of an enum record, with no second code pointer (UsmapGen, Reflection.cpp:49-50).
+        shape of an enum record, with no second code pointer, as observed in UE 5.8 executables.
         Its one function pointer is the FClassParams.ClassNoRegisterFunc of the same class.
 
         Detection: a one-pointer record (TDD) whose function is a known ClassNoRegisterFunc and whose
@@ -388,7 +392,10 @@ class Scanner:
         seen_two = {b for _, (a, b, w) in two if b in noregs}
         compact = [(va, (a, w)) for va, (a, w) in one if a in noregs and len(w) > 1 and w[0] in "AUI"]
         new = {a for _, (a, _) in compact} - seen_two
-        if len(new) < 8 or len(new) <= len(seen_two): return 0
+        # Adopt only when at least COMPACT_MIN_RECORDS new functions appear and they outnumber the
+        # two-pointer joins: a compact table holds one record per class, while a few chance
+        # one-pointer matches in an older executable must never change its output.
+        if len(new) < COMPACT_MIN_RECORDS or len(new) <= len(seen_two): return 0
         # A two-pointer window that ends on a compact record's name is the table-boundary artefact.
         starts = {va for va, _ in compact}
         kept = [(va, r) for va, r in two if not (r[1] in noregs and va + 8 in starts)]

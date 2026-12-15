@@ -138,9 +138,13 @@ class CodeLinks:
 
     def thunk_target(self, va, hops=4, setup=4):
         """Follow register-constant thunks: up to `setup` instructions that only set a register to a
-        constant (mov reg, imm; xor reg, reg) and then a direct jmp. UE 5.8 StaticClass has this
-        shape (`xor ecx, ecx; jmp`, UsmapGen Code.cpp:795). Anything else ends the walk; returns the
-        last address reached (va itself when it is no thunk)."""
+        constant (mov reg, imm; xor reg, reg) and then a direct jmp. In UE 5.8 executables StaticClass
+        and super dependency functions have this shape (`xor ecx, ecx; jmp` or `mov ecx, imm; jmp`).
+        Anything else ends the walk; returns the last address reached (va itself when it is no thunk).
+
+        Limits: `hops` bounds the chain of thunks followed (and so stops jump cycles); `setup` bounds
+        the constant-setting instructions allowed before the jmp; the 64-byte read covers `setup` instructions plus the jmp (an x86-64 instruction
+        is at most 15 bytes) and is clipped at the end of .text."""
         if self.blocked:return va
         X=self.cs.x86_const
         for _ in range(hops):

@@ -228,7 +228,7 @@ A plain text file works too: one `GUID KEY` pair per line, or a line with only a
 
 ## Supported games and limitations
 
-- **Engine versions:** UE 4.17 to 5.7 by design; tested on UE 4.19 to 5.7 (no UE 4.17 or 4.18 game was in the benchmark). UE 4.13 to 4.16 are out of scope.
+- **Engine versions:** UE 4.17 to 5.8 by design; benchmarked on UE 4.19 to 5.7 (no UE 4.17 or 4.18 game was in the benchmark). UE 5.8 is tested on one build only and has no spelling table yet, so minor-version spellings use the pooled 5.x table. UE 4.13 to 4.16 are out of scope.
 - **Tested platform:** Windows x64 shipping builds of games (`*-Win64-Shipping.exe`). Linux, Mac and console builds of games are untested. (Marauder itself runs on Windows and Linux.)
 - **Protected executables** (packers, anti-tamper wrappers that hide the executable's data) are out of scope. Marauder does not unpack or bypass them; it stops with a clear message when it finds no type tables.
 - **Custom engine builds** (studios that changed the engine's reflection code) can give weaker results. In our tests, one large modded game on a custom engine build failed.

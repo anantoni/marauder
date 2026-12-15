@@ -154,6 +154,26 @@ class CompactClassRecords(unittest.TestCase):
         self.assertFalse(version_markers.older("5.8", "5.8"))
 
 
+class VersionWarnings(unittest.TestCase):
+    def test_compact_records_floor(self):
+        from usmap_generator.pipeline import compact_records_floor
+        self.assertEqual(compact_records_floor("5.6", False), ("5.6", "type names", None))
+        self.assertEqual(compact_records_floor("5.8", True), ("5.8", "type names", None))
+        self.assertEqual(compact_records_floor(None, True), ("5.8", "class registration records", None))
+        v, basis, warning = compact_records_floor("5.6", True)
+        self.assertEqual((v, basis), ("5.8", "class registration records"))
+        self.assertIn("suggest 5.6; using 5.8", warning)
+
+    def test_pooled_table_warning(self):
+        from usmap_generator.pipeline import pooled_table_warning, spelling_table, table_for_version
+        key, _ = table_for_version(spelling_table(), "5.8")
+        self.assertEqual(key, "5")
+        self.assertIn("pooled 5.x table", pooled_table_warning("5.8", key))
+        self.assertIsNone(pooled_table_warning("5.7", table_for_version(spelling_table(), "5.7")[0]))
+        self.assertIsNone(pooled_table_warning("5.x", "5"))       # no minor version named
+        self.assertIsNone(pooled_table_warning(None, None))
+
+
 class Markers(unittest.TestCase):
     def test_58_markers_need_58_names(self):
         m = version_markers.load()

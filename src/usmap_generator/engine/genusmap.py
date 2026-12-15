@@ -559,7 +559,7 @@ def version_estimate(vs, chosen, f, compact_class_records=False):
 
     A build can omit all properties of a newer kind. Absence cannot establish a
     minor-version ceiling, and record families change independently. Compact (0x20-byte)
-    class registration records are a floor: UE 5.8 introduced them (UsmapGen, Reflection.cpp:49).
+    class registration records are a floor: they are observed only in UE 5.8 executables.
     """
     if vs: return {"version": vs, "basis": "build string"}
     if compact_class_records:
