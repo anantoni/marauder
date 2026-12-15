@@ -238,14 +238,17 @@ def generate(install, *, keys=None, engine_version=None, code_links=True, engine
     enums = restore_automatic_maxima(enums, info, flags_maximum_policy(vs))
 
     step(4, "Applying spelling votes for this engine version")
-    estimated = None
+    estimated = None; estimate_basis = "type names"
     if not engine_version and not vs:
         # No build string: estimate the minor version from the reflected type names (the names the
         # map will hold once intrinsic classes are added; see engine/version_markers.py).
         seen = dict(structs); intrinsic_classes.recover(image.d, seen)
         estimated = version_markers.estimate(set(seen) | set(enums), major, version_markers.load())
+        if rep.get("classRecords") and (not estimated or version_markers.older(estimated, "5.8")):
+            # Compact class registration records exist only from UE 5.8 on: a floor for the estimate.
+            estimated, estimate_basis = "5.8", "class registration records"
         if estimated:
-            progress(f"      engine {estimated} estimated from the type names (the executable stores no build string)")
+            progress(f"      engine {estimated} estimated from the {estimate_basis} (the executable stores no build string)")
             version = estimated
     qualified = lambda n, e: f"{n}::{e}" in exe
     key, table = table_for_version(spelling_table(), version)
@@ -277,7 +280,7 @@ def generate(install, *, keys=None, engine_version=None, code_links=True, engine
     step(6, "Final checks")
     if major is None and scan is not None and (scan.records or scan.anim_classes): major = 5
     added = ensure_anim_struct_class(structs, major)
-    report = {"engineVersion": version, "engineVersionBasis": "--engine-version" if engine_version else "type names" if estimated else
+    report = {"engineVersion": version, "engineVersionBasis": "--engine-version" if engine_version else estimate_basis if estimated else
               ("build string" if vs else "layout estimate"), "archives": inv, "spellingVotes": respelled,
               "spellingTable": key, "codeSections": code_sections(rep),
               "animStructsAdded": chosen, "animStructClassAdded": added, "generator": rep,

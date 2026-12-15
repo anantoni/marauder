@@ -136,6 +136,29 @@ class CodeLinks:
         self.stats['functions_decoded']+=1
         return ins
 
+    def thunk_target(self, va, hops=4, setup=4):
+        """Follow register-constant thunks: up to `setup` instructions that only set a register to a
+        constant (mov reg, imm; xor reg, reg) and then a direct jmp. UE 5.8 StaticClass has this
+        shape (`xor ecx, ecx; jmp`, UsmapGen Code.cpp:795). Anything else ends the walk; returns the
+        last address reached (va itself when it is no thunk)."""
+        if self.blocked:return va
+        X=self.cs.x86_const
+        for _ in range(hops):
+            if not self.im.is_text(va):return va
+            target=None
+            for n,ins in enumerate(self.md.disasm(self.read(va,min(64,self.im.text[1]-va)),va)):
+                ops=ins.operands
+                if ins.mnemonic=='jmp':
+                    if len(ops)==1 and ops[0].type==X.X86_OP_IMM and self.im.is_text(ops[0].imm):target=ops[0].imm
+                    break
+                constant=len(ops)==2 and ops[0].type==X.X86_OP_REG and (
+                    ins.mnemonic=='mov' and ops[1].type==X.X86_OP_IMM or
+                    ins.mnemonic=='xor' and ops[1].type==X.X86_OP_REG and ops[1].reg==ops[0].reg)
+                if not constant or n>=setup:break
+            if target is None or target==va:return va
+            va=target
+        return va
+
     def wide(self, va, package=False):
         if not va or not self.im.is_data(va):return None
         off=self.im.off(va)

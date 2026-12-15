@@ -134,8 +134,10 @@ def _generate(exe, *, code_links=False, config_keys=(), engine_refs=None, plain_
         if x["name"] not in ebyname or len(ebyname[x["name"]]["entries"]) < len(x["entries"]): ebyname[x["name"]] = x
 
     # ---- registration tables ----
-    two, one = sc.registrations()
     noregs = {x["noreg"] for x in classes}
+    compact = sc.adopt_compact_class_records(noregs)
+    if compact: rep["classRecords"] = {"shape": "compact (UE 5.8)", "records": compact}
+    two, one = sc.registrations()
     ops = {x["ops"]: x["name"] for x in sbyname.values() if x["ops"]}
     class_outer, class_inner = {}, {}
     sreg = []
@@ -180,6 +182,14 @@ def _generate(exe, *, code_links=False, config_keys=(), engine_refs=None, plain_
         rep["staticCodeLinks"] = {**linker.summary(), "classIdentityConflicts": conflicts,
                                   "classIdentities": sum(bool(v) for v in identities.values()),
                                   "structConstructors": len(direct_s), "enumConstructors": len(direct_e)}
+    if compact and linker and not linker.blocked:
+        # UE 5.8: a super's dependency function and its registered StaticClass may be distinct
+        # register-constant thunks into one function. Join them only through a unique target.
+        via = defaultdict(set)
+        for fn, name in class_inner.items(): via[linker.thunk_target(fn)].add(name)
+        for fn in sorted({x["deps"][0] for x in classes if x["deps"]} - class_outer.keys()):
+            names = via.get(linker.thunk_target(fn), ())
+            if len(names) == 1: class_outer[fn] = next(iter(names))
     def groups(regs, stride):
         g = 0; prev = None; out = {}
         for va, w in sorted(regs):
@@ -444,7 +454,8 @@ def _generate(exe, *, code_links=False, config_keys=(), engine_refs=None, plain_
     rep["features"] = {"optionalProps": kinds["Optional"], "utf8StrProps": kinds["Utf8Str"], "ansiStrProps": kinds["AnsiStr"],
                        "lwcRealProps": kinds["LWCReal"], "intrinsicWithProps": sorted(n for n in INTRINSIC if out_s.get(n, {}).get("props"))}
     rep["engineVersionString"] = version_string(im)
-    rep["engineVersionEstimate"] = version_estimate(rep["engineVersionString"], rep["layouts"]["chosen"], rep["features"])
+    rep["engineVersionEstimate"] = version_estimate(rep["engineVersionString"], rep["layouts"]["chosen"], rep["features"],
+                                                     bool(rep.get("classRecords")))
     rep["runtimeRecords"] = runtime_records(out_e, out_s, rep["engineVersionString"], rep["layouts"]["chosen"])
     rep["runtimeRecords"] += recover_legacy_types(im, out_s, rep["engineVersionString"])
     # ---- display spelling of case-insensitive FNames (first registration wins) ----
@@ -543,13 +554,16 @@ def runtime_records(out_e, out_s, vs, chosen):
                 added.append(name + "_SWC")
     return added
 
-def version_estimate(vs, chosen, f):
+def version_estimate(vs, chosen, f, compact_class_records=False):
     """Report a retained build string, otherwise only the validated layout family.
 
     A build can omit all properties of a newer kind. Absence cannot establish a
-    minor-version ceiling, and record families change independently.
+    minor-version ceiling, and record families change independently. Compact (0x20-byte)
+    class registration records are a floor: UE 5.8 introduced them (UsmapGen, Reflection.cpp:49).
     """
     if vs: return {"version": vs, "basis": "build string"}
+    if compact_class_records:
+        return {"version": "5.8", "basis": "compact class registration records (UE 5.8 and later); minor version unverified"}
     if chosen["prop"] in ("P422", "P422x"): return {"version": "4.22", "basis": "name-first records with early property kinds"}
     if chosen["prop"] in ("P419", "P419x"): return {"version": "4.19-4.21", "basis": "type-first property records"}
     if chosen["prop"] in ("P4","P4x"): return {"version": "4.x", "basis": "five-bit property kinds; minor version unknown"}

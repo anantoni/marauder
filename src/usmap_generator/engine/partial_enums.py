@@ -116,6 +116,7 @@ def _trees(im, sc):
         if tree:
             named.setdefault(x["name"], []).append(tree)
     noregs = {x["noreg"]: x for x in classes}
+    sc.adopt_compact_class_records(set(noregs))
     two, _ = sc.registrations()
     for _, (_, inner, wide) in two:
         x = noregs.get(inner)

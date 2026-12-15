@@ -16,6 +16,11 @@ def _key(v):
     return int(a), int(b)
 
 
+def older(a, b):
+    """True when major.minor `a` is older than `b`."""
+    return _key(a) < _key(b)
+
+
 def late(name):
     """Records added after the version is estimated (UE5 Anim Blueprint step); never markers."""
     return name.startswith("AnimBlueprintGenerated")

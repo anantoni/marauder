@@ -356,6 +356,7 @@ class Scanner:
         two code pointers (CreateCppStructOps is null for no-export structs such as FVector), a TCHAR name and a .data pointer. FEnumRegisterCompiledInInfo {OuterRegister,
         Name, Info, Version}: one code pointer. Classes and structs are told apart later by linking to
         FClassParams.ClassNoRegisterFunc / FStructParams.StructOpsFunc."""
+        if getattr(self, "_registrations", None) is not None: return self._registrations
         im = self.img
         two, one = [], []
         for va in im.candidates("TtDD"):
@@ -364,7 +365,36 @@ class Scanner:
         for va in im.candidates("TDD"):
             w = im.wident(im.Q(va + 8))
             if w: one.append((va, (im.Q(va), w)))
-        return two, one
+        self._registrations = (two, one)
+        return self._registrations
+
+    def adopt_compact_class_records(self, noregs):
+        """UE 5.8 FClassRegisterCompiledInInfo {Register, Name, Info, VersionInfo}: 0x20 bytes, the
+        shape of an enum record, with no second code pointer (UsmapGen, Reflection.cpp:49-50).
+        Its one function pointer is the FClassParams.ClassNoRegisterFunc of the same class.
+
+        Detection: a one-pointer record (TDD) whose function is a known ClassNoRegisterFunc and whose
+        name has a class prefix. In 4.x-5.7 two-pointer records the same window matches one qword
+        into each record (InnerRegister, Name, Info), so those functions are already joined by the
+        two-pointer pattern; only compact records give many functions the two-pointer pattern never
+        sees. In compact tables the two-pointer pattern still matches once per table, one qword
+        before its first record, with an unrelated preceding code pointer as "OuterRegister": those
+        windows are dropped.
+
+        When compact records are found, the cached registrations are rewritten into the two-pointer
+        shape (Register, Register, Name) and the class records leave the one-pointer list, so every
+        consumer joins them as before. Returns the number of compact class records (0: unchanged)."""
+        two, one = self.registrations()
+        seen_two = {b for _, (a, b, w) in two if b in noregs}
+        compact = [(va, (a, w)) for va, (a, w) in one if a in noregs and len(w) > 1 and w[0] in "AUI"]
+        new = {a for _, (a, _) in compact} - seen_two
+        if len(new) < 8 or len(new) <= len(seen_two): return 0
+        # A two-pointer window that ends on a compact record's name is the table-boundary artefact.
+        starts = {va for va, _ in compact}
+        kept = [(va, r) for va, r in two if not (r[1] in noregs and va + 8 in starts)]
+        kept += [(va, (a, a, w)) for va, (a, w) in compact]
+        self._registrations = (sorted(kept), [(va, r) for va, r in one if va not in starts])
+        return len(compact)
 
     def prepare(self):
         im = self.img
